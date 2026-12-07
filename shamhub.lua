@@ -1,11 +1,12 @@
 --========================================
--- SHAM-HUB
--- V.1.0.0 (Beta)
--- TELEPORT HUB
+-- SHAM-HUB V.1.0.0 (BETA)
+-- 1. TELEPORT HUB (ORIGINAL)
+-- 2. MOVEMENT WINDOW (SPEED SLIDER + INF JUMP)
 --========================================
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 
 local Player = Players.LocalPlayer
@@ -23,14 +24,9 @@ local C = {
     Muted = Color3.fromRGB(169, 190, 161)
 }
 
-local Saved = {}
-local Selected = 1
-local Open = false
-local Minimized = false
-
 local function New(class, props, parent)
     local obj = Instance.new(class)
-    for k,v in pairs(props) do
+    for k, v in pairs(props) do
         obj[k] = v
     end
     obj.Parent = parent
@@ -59,7 +55,46 @@ local function Tween(obj, props)
     ):Play()
 end
 
--- GUI
+local function MakeDraggable(handle, target)
+    local dragging = false
+    local dragStart
+    local startPos
+
+    handle.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = target.Position
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if dragging and (
+            input.UserInputType == Enum.UserInputType.MouseMovement
+            or input.UserInputType == Enum.UserInputType.Touch
+        ) then
+            local delta = input.Position - dragStart
+            target.Position = UDim2.new(
+                startPos.X.Scale,
+                startPos.X.Offset + delta.X,
+                startPos.Y.Scale,
+                startPos.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+--========================================
+-- GUI ROOT
+--========================================
 
 local GUI = New("ScreenGui", {
     Name = "ShamHub",
@@ -67,11 +102,18 @@ local GUI = New("ScreenGui", {
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 }, PlayerGui)
 
--- MAIN
+--========================================
+-- 1. TELEPORT HUB (AWAL - TETAP)
+--========================================
+
+local Saved = {}
+local Selected = 1
+local Open = false
+local Minimized = false
 
 local Main = New("Frame", {
     Size = UDim2.fromOffset(100, 116),
-    Position = UDim2.new(0.5, -50, 0.3, 0),
+    Position = UDim2.new(0.5, -50, 0.22, 0),
     BackgroundColor3 = C.Dark,
     BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
@@ -88,8 +130,6 @@ New("UIGradient", {
     }),
     Rotation = 35
 }, Main)
-
--- HEADER
 
 local Header = New("Frame", {
     Size = UDim2.new(1, 0, 0, 47),
@@ -143,8 +183,6 @@ local Mini = New("TextButton", {
 
 Round(Mini, 6)
 
--- DROPDOWN
-
 local Drop = New("TextButton", {
     Position = UDim2.fromOffset(9, 49),
     Size = UDim2.new(1, -18, 0, 26),
@@ -157,8 +195,6 @@ local Drop = New("TextButton", {
 }, Main)
 
 Round(Drop, 7)
-
--- SAVE / TELEPORT SHORTCUTS
 
 local Actions = New("Frame", {
     Position = UDim2.fromOffset(9, 82),
@@ -189,8 +225,6 @@ local Teleport = New("TextButton", {
 
 Round(Teleport, 7)
 
--- SLOT LIST (SEPARATE LAYER)
-
 local List = New("Frame", {
     Position = UDim2.fromOffset(0, 121),
     Size = UDim2.new(1, 0, 0, 0),
@@ -217,7 +251,7 @@ local Scroll = New("ScrollingFrame", {
     ZIndex = 6
 }, List)
 
-local Layout = New("UIListLayout", {
+New("UIListLayout", {
     Padding = UDim.new(0, 4),
     SortOrder = Enum.SortOrder.LayoutOrder
 }, Scroll)
@@ -268,8 +302,6 @@ end
 
 Refresh()
 
--- SAVE FUNCTION
-
 Save.MouseButton1Click:Connect(function()
     local Character = Player.Character
     local Root = Character and
@@ -288,8 +320,6 @@ Save.MouseButton1Click:Connect(function()
     end
 end)
 
--- TELEPORT FUNCTION
-
 Teleport.MouseButton1Click:Connect(function()
     local Character = Player.Character
     local Root = Character and
@@ -306,8 +336,6 @@ Teleport.MouseButton1Click:Connect(function()
         end)
     end
 end)
-
--- DROPDOWN
 
 Drop.MouseButton1Click:Connect(function()
     if Minimized then return end
@@ -334,8 +362,6 @@ Drop.MouseButton1Click:Connect(function()
     Refresh()
 end)
 
--- MINIMIZE
-
 Mini.MouseButton1Click:Connect(function()
     Minimized = not Minimized
 
@@ -356,44 +382,269 @@ Mini.MouseButton1Click:Connect(function()
     end
 end)
 
--- DRAG (MOUSE + TOUCH)
+MakeDraggable(Header, Main)
 
-local Dragging = false
-local DragStart
-local StartPosition
+--========================================
+-- 2. JENDELA LARI & INF JUMP (TERPISAH)
+--========================================
 
-Header.InputBegan:Connect(function(input)
+local MIN_SPEED = 16
+local MAX_SPEED = 130
+local DEFAULT_SPEED = 16
+local NORMAL_WALK = 16
+
+local SpeedEnabled = false
+local InfJumpEnabled = false
+local MoveMinimized = false
+local CurrentSpeed = DEFAULT_SPEED
+
+local MoveWin = New("Frame", {
+    Name = "ShamMovement",
+    Size = UDim2.fromOffset(186, 126),
+    Position = UDim2.new(0.5, -93, 0.22, 126),
+    BackgroundColor3 = C.Dark,
+    BackgroundTransparency = 0.08,
+    BorderSizePixel = 0,
+    ClipsDescendants = true
+}, GUI)
+
+Round(MoveWin, 12)
+Stroke(MoveWin, C.Accent, 0.3)
+
+New("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, C.Mid),
+        ColorSequenceKeypoint.new(1, C.Dark)
+    }),
+    Rotation = 35
+}, MoveWin)
+
+local MoveHeader = New("Frame", {
+    Size = UDim2.new(1, 0, 0, 32),
+    BackgroundTransparency = 1,
+    Active = true
+}, MoveWin)
+
+New("TextLabel", {
+    Position = UDim2.fromOffset(10, 0),
+    Size = UDim2.new(1, -40, 1, 0),
+    BackgroundTransparency = 1,
+    Text = "LARI & JUMP",
+    TextColor3 = C.White,
+    TextSize = 12,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Left
+}, MoveHeader)
+
+local MoveMini = New("TextButton", {
+    Position = UDim2.new(1, -28, 0.5, -10),
+    Size = UDim2.fromOffset(20, 20),
+    BackgroundColor3 = C.Light,
+    Text = "−",
+    TextColor3 = C.White,
+    TextSize = 14,
+    Font = Enum.Font.GothamBold
+}, MoveHeader)
+
+Round(MoveMini, 6)
+
+local MoveBody = New("Frame", {
+    Position = UDim2.fromOffset(8, 34),
+    Size = UDim2.new(1, -16, 1, -42),
+    BackgroundTransparency = 1
+}, MoveWin)
+
+-- BARIS 1: LARI (ON/OFF + SLIDER VOLUME 16-130)
+
+local SpeedToggle = New("TextButton", {
+    Position = UDim2.fromOffset(0, 0),
+    Size = UDim2.fromOffset(52, 24),
+    BackgroundColor3 = C.Mid,
+    Text = "LARI: OFF",
+    TextColor3 = C.Muted,
+    TextSize = 9,
+    Font = Enum.Font.GothamBold
+}, MoveBody)
+
+Round(SpeedToggle, 6)
+Stroke(SpeedToggle, C.Accent, 0.4)
+
+local SpeedValueLabel = New("TextLabel", {
+    Position = UDim2.fromOffset(56, 0),
+    Size = UDim2.new(1, -56, 0, 11),
+    BackgroundTransparency = 1,
+    Text = "SPD: 16 / 130",
+    TextColor3 = C.White,
+    TextSize = 9,
+    Font = Enum.Font.GothamBold,
+    TextXAlignment = Enum.TextXAlignment.Right
+}, MoveBody)
+
+local SliderTrack = New("Frame", {
+    Position = UDim2.fromOffset(56, 14),
+    Size = UDim2.new(1, -56, 0, 10),
+    BackgroundColor3 = C.Dark,
+    Active = true
+}, MoveBody)
+
+Round(SliderTrack, 5)
+Stroke(SliderTrack, C.Accent, 0.4)
+
+local SliderFill = New("Frame", {
+    Size = UDim2.new(0, 0, 1, 0),
+    BackgroundColor3 = C.Accent,
+    BorderSizePixel = 0
+}, SliderTrack)
+
+Round(SliderFill, 5)
+
+local SliderKnob = New("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.new(0, 0, 0.5, 0),
+    Size = UDim2.fromOffset(12, 12),
+    BackgroundColor3 = C.White,
+    BorderSizePixel = 0
+}, SliderTrack)
+
+Round(SliderKnob, 6)
+
+-- BARIS 2: INFINITE JUMP (ON/OFF)
+
+local JumpToggle = New("TextButton", {
+    Position = UDim2.fromOffset(0, 42),
+    Size = UDim2.new(1, 0, 0, 32),
+    BackgroundColor3 = C.Mid,
+    Text = "INF JUMP: OFF",
+    TextColor3 = C.Muted,
+    TextSize = 10,
+    Font = Enum.Font.GothamBold
+}, MoveBody)
+
+Round(JumpToggle, 7)
+Stroke(JumpToggle, C.Accent, 0.4)
+
+local function GetHumanoid()
+    local char = Player.Character
+    if not char then return nil end
+    return char:FindFirstChildOfClass("Humanoid")
+end
+
+local function SyncSpeed()
+    local ratio = math.clamp((CurrentSpeed - MIN_SPEED) / (MAX_SPEED - MIN_SPEED), 0, 1)
+    SliderFill.Size = UDim2.new(ratio, 0, 1, 0)
+    SliderKnob.Position = UDim2.new(ratio, 0, 0.5, 0)
+    SpeedValueLabel.Text = string.format("SPD: %d / %d", CurrentSpeed, MAX_SPEED)
+
+    if SpeedEnabled then
+        SpeedToggle.Text = "LARI: ON"
+        SpeedToggle.BackgroundColor3 = C.Accent
+        SpeedToggle.TextColor3 = C.Dark
+    else
+        SpeedToggle.Text = "LARI: OFF"
+        SpeedToggle.BackgroundColor3 = C.Mid
+        SpeedToggle.TextColor3 = C.Muted
+    end
+
+    local hum = GetHumanoid()
+    if hum then
+        hum.WalkSpeed = SpeedEnabled and CurrentSpeed or NORMAL_WALK
+    end
+end
+
+local function SyncJump()
+    if InfJumpEnabled then
+        JumpToggle.Text = "INF JUMP: ON"
+        JumpToggle.BackgroundColor3 = C.Light
+        JumpToggle.TextColor3 = C.White
+    else
+        JumpToggle.Text = "INF JUMP: OFF"
+        JumpToggle.BackgroundColor3 = C.Mid
+        JumpToggle.TextColor3 = C.Muted
+    end
+end
+
+local sliding = false
+
+local function UpdateSliderFromX(xPos)
+    local absPos = SliderTrack.AbsolutePosition.X
+    local absSize = SliderTrack.AbsoluteSize.X
+    if absSize <= 0 then return end
+
+    local alpha = math.clamp((xPos - absPos) / absSize, 0, 1)
+    CurrentSpeed = math.floor(MIN_SPEED + alpha * (MAX_SPEED - MIN_SPEED) + 0.5)
+    SyncSpeed()
+end
+
+SliderTrack.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-
-        Dragging = true
-        DragStart = input.Position
-        StartPosition = Main.Position
+        sliding = true
+        UpdateSliderFromX(input.Position.X)
     end
 end)
 
 UIS.InputChanged:Connect(function(input)
-    if Dragging and (
+    if sliding and (
         input.UserInputType == Enum.UserInputType.MouseMovement
         or input.UserInputType == Enum.UserInputType.Touch
     ) then
-
-        local Delta = input.Position - DragStart
-
-        Main.Position = UDim2.new(
-            StartPosition.X.Scale,
-            StartPosition.X.Offset + Delta.X,
-            StartPosition.Y.Scale,
-            StartPosition.Y.Offset + Delta.Y
-        )
+        UpdateSliderFromX(input.Position.X)
     end
 end)
 
 UIS.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-        Dragging = false
+        sliding = false
     end
 end)
+
+SpeedToggle.MouseButton1Click:Connect(function()
+    SpeedEnabled = not SpeedEnabled
+    SyncSpeed()
+end)
+
+JumpToggle.MouseButton1Click:Connect(function()
+    InfJumpEnabled = not InfJumpEnabled
+    SyncJump()
+end)
+
+MoveMini.MouseButton1Click:Connect(function()
+    MoveMinimized = not MoveMinimized
+    MoveBody.Visible = not MoveMinimized
+
+    if MoveMinimized then
+        MoveWin.Size = UDim2.fromOffset(186, 32)
+        MoveMini.Text = "+"
+    else
+        MoveWin.Size = UDim2.fromOffset(186, 126)
+        MoveMini.Text = "−"
+    end
+end)
+
+UIS.JumpRequest:Connect(function()
+    if not InfJumpEnabled then return end
+    local hum = GetHumanoid()
+    if hum then
+        hum:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+end)
+
+RunService.Heartbeat:Connect(function()
+    local hum = GetHumanoid()
+    if hum and SpeedEnabled and hum.WalkSpeed ~= CurrentSpeed then
+        hum.WalkSpeed = CurrentSpeed
+    end
+end)
+
+Player.CharacterAdded:Connect(function(char)
+    char:WaitForChild("Humanoid")
+    task.wait(0.1)
+    SyncSpeed()
+end)
+
+SyncSpeed()
+SyncJump()
+MakeDraggable(MoveHeader, MoveWin)
 
 print("Sham-hub V.1.0.0 (Beta) Loaded")
