@@ -1,13 +1,15 @@
 --========================================
 -- SHAM-HUB V.1.0.0 (BETA)
--- 1. TELEPORT HUB (ORIGINAL)
--- 2. MOVEMENT WINDOW (SPEED SLIDER + INF JUMP)
+-- 1. TELEPORT HUB (110PX + RENAME SLOT)
+-- 2. MOVEMENT WINDOW (SLIDER + LARI KANAN + INF JUMP)
+-- AUTOSAVE SETTINGS
 --========================================
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
 
 local Player = Players.LocalPlayer
 local PlayerGui = Player:WaitForChild("PlayerGui")
@@ -93,6 +95,88 @@ local function MakeDraggable(handle, target)
 end
 
 --========================================
+-- AUTOSAVE SETTINGS (TANPA TOMBOL)
+--========================================
+
+local MIN_SPEED = 16
+local MAX_SPEED = 130
+local DEFAULT_SPEED = 16
+local NORMAL_WALK = 16
+local CONFIG_FILE = "shamhub_v1_settings.json"
+
+local SlotNames = {}
+for i = 1, 10 do
+    SlotNames[i] = string.format("Position %02d", i)
+end
+
+local SpeedEnabled = false
+local InfJumpEnabled = false
+local CurrentSpeed = DEFAULT_SPEED
+local Saved = {}
+local Selected = 1
+local Open = false
+local Minimized = false
+local MoveMinimized = false
+
+local canFileIO = (typeof(writefile) == "function" and typeof(readfile) == "function")
+local memoryConfig = nil
+
+local function SaveSettings()
+    local payload = {
+        speedEnabled = SpeedEnabled,
+        currentSpeed = CurrentSpeed,
+        infJumpEnabled = InfJumpEnabled,
+        slotNames = SlotNames
+    }
+    local encoded = HttpService:JSONEncode(payload)
+
+    if canFileIO then
+        pcall(writefile, CONFIG_FILE, encoded)
+    else
+        memoryConfig = encoded
+    end
+end
+
+local function LoadSettings()
+    local raw = nil
+    if canFileIO then
+        local ok, content = pcall(readfile, CONFIG_FILE)
+        if ok and type(content) == "string" and #content > 0 then
+            raw = content
+        end
+    elseif memoryConfig then
+        raw = memoryConfig
+    end
+
+    if not raw then return end
+
+    local ok, decoded = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+    if not ok or type(decoded) ~= "table" then return end
+
+    if type(decoded.speedEnabled) == "boolean" then
+        SpeedEnabled = decoded.speedEnabled
+    end
+    if type(decoded.infJumpEnabled) == "boolean" then
+        InfJumpEnabled = decoded.infJumpEnabled
+    end
+    if type(decoded.currentSpeed) == "number" then
+        CurrentSpeed = math.clamp(math.floor(decoded.currentSpeed + 0.5), MIN_SPEED, MAX_SPEED)
+    end
+    if type(decoded.slotNames) == "table" then
+        for i = 1, 10 do
+            local nameVal = decoded.slotNames[tostring(i)] or decoded.slotNames[i]
+            if type(nameVal) == "string" and #nameVal > 0 then
+                SlotNames[i] = nameVal
+            end
+        end
+    end
+end
+
+LoadSettings()
+
+--========================================
 -- GUI ROOT
 --========================================
 
@@ -103,17 +187,12 @@ local GUI = New("ScreenGui", {
 }, PlayerGui)
 
 --========================================
--- 1. TELEPORT HUB (AWAL - TETAP)
+-- 1. TELEPORT HUB (LEBAR 110PX + RENAME)
 --========================================
 
-local Saved = {}
-local Selected = 1
-local Open = false
-local Minimized = false
-
 local Main = New("Frame", {
-    Size = UDim2.fromOffset(100, 116),
-    Position = UDim2.new(0.5, -50, 0.22, 0),
+    Size = UDim2.fromOffset(110, 116),
+    Position = UDim2.new(0.5, -55, 0.22, 0),
     BackgroundColor3 = C.Dark,
     BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
@@ -139,18 +218,18 @@ local Header = New("Frame", {
 
 local Title = New("TextLabel", {
     Position = UDim2.fromOffset(10, 2),
-    Size = UDim2.fromOffset(105, 22),
+    Size = UDim2.fromOffset(72, 22),
     BackgroundTransparency = 1,
     Text = "Sham-hub",
     TextColor3 = C.White,
-    TextSize = 17,
+    TextSize = 16,
     Font = Enum.Font.GothamBold,
     TextXAlignment = Enum.TextXAlignment.Left
 }, Header)
 
 New("TextLabel", {
     Position = UDim2.fromOffset(11, 23),
-    Size = UDim2.fromOffset(90, 15),
+    Size = UDim2.fromOffset(72, 15),
     BackgroundTransparency = 1,
     Text = "V.1.0.0 (Beta)",
     TextColor3 = C.Muted,
@@ -159,21 +238,9 @@ New("TextLabel", {
     TextXAlignment = Enum.TextXAlignment.Left
 }, Header)
 
-local Status = New("TextLabel", {
-    Position = UDim2.new(1, -77, 0, 9),
-    Size = UDim2.fromOffset(47, 20),
-    BackgroundColor3 = C.Mid,
-    Text = "● AKTIF",
-    TextColor3 = C.Accent,
-    TextSize = 9,
-    Font = Enum.Font.GothamBold
-}, Header)
-
-Round(Status, 10)
-
 local Mini = New("TextButton", {
-    Position = UDim2.new(1, -27, 0, 7),
-    Size = UDim2.fromOffset(21, 30),
+    Position = UDim2.new(1, -28, 0, 8),
+    Size = UDim2.fromOffset(20, 28),
     BackgroundColor3 = C.Light,
     Text = "−",
     TextColor3 = C.White,
@@ -187,10 +254,11 @@ local Drop = New("TextButton", {
     Position = UDim2.fromOffset(9, 49),
     Size = UDim2.new(1, -18, 0, 26),
     BackgroundColor3 = C.Mid,
-    Text = "▼   Position 01",
+    Text = "▼   " .. SlotNames[Selected],
     TextColor3 = C.White,
     TextSize = 10,
     Font = Enum.Font.GothamMedium,
+    TextTruncate = Enum.TextTruncate.AtEnd,
     AutoButtonColor = true
 }, Main)
 
@@ -256,48 +324,111 @@ New("UIListLayout", {
     SortOrder = Enum.SortOrder.LayoutOrder
 }, Scroll)
 
+-- RENAME BOX (MUNCUL SAAT KLIK RENAME)
+local RenameBox = New("TextBox", {
+    Position = UDim2.fromOffset(0, 121),
+    Size = UDim2.new(1, 0, 0, 28),
+    BackgroundColor3 = C.Mid,
+    TextColor3 = C.White,
+    PlaceholderText = "Nama baru...",
+    Text = "",
+    TextSize = 10,
+    Font = Enum.Font.GothamMedium,
+    ClearTextOnFocus = false,
+    Visible = false,
+    ZIndex = 12
+}, Main)
+Round(RenameBox, 7)
+Stroke(RenameBox, C.Accent, 0.3)
+
 local SlotButtons = {}
 
 local function Refresh()
-    for i, button in ipairs(SlotButtons) do
+    for i, item in ipairs(SlotButtons) do
         local saved = Saved[i] ~= nil
-
-        button.Text = string.format(
-            "%02d    Position %02d      %s",
-            i, i, saved and "SAVED" or "EMPTY"
+        item.SelectBtn.Text = string.format(
+            "%02d %s (%s)",
+            i,
+            SlotNames[i],
+            saved and "SAVED" or "EMPTY"
         )
-
-        button.BackgroundColor3 =
-            i == Selected and C.Light or C.Mid
+        item.Row.BackgroundColor3 = i == Selected and C.Light or C.Mid
     end
 
-    Drop.Text = (Open and "▲" or "▼") ..
-        "   Position " .. string.format("%02d", Selected)
+    Drop.Text = (Open and "▲" or "▼") .. "   " .. SlotNames[Selected]
 end
 
+local function StartRename(index)
+    Selected = index
+    Open = false
+    List.Visible = false
+    Refresh()
+
+    RenameBox.Text = SlotNames[index]
+    RenameBox.Visible = true
+    RenameBox:CaptureFocus()
+end
+
+RenameBox.FocusLost:Connect(function(enterPressed)
+    local cleaned = string.gsub(RenameBox.Text, "^%s*(.-)%s*$", "%1")
+    if #cleaned > 0 then
+        SlotNames[Selected] = cleaned
+        SaveSettings()
+    end
+    RenameBox.Visible = false
+    Refresh()
+end)
+
 for i = 1, 10 do
-    local Button = New("TextButton", {
-        Size = UDim2.new(1, -3, 0, 30),
+    local Row = New("Frame", {
+        Size = UDim2.new(1, -2, 0, 28),
         BackgroundColor3 = C.Mid,
-        TextColor3 = C.White,
-        Text = "",
-        TextSize = 10,
-        Font = Enum.Font.GothamMedium,
+        BorderSizePixel = 0,
         LayoutOrder = i,
         ZIndex = 7
     }, Scroll)
+    Round(Row, 6)
 
-    Round(Button, 6)
+    local SelectBtn = New("TextButton", {
+        Position = UDim2.fromOffset(4, 0),
+        Size = UDim2.new(1, -26, 1, 0),
+        BackgroundTransparency = 1,
+        TextColor3 = C.White,
+        Text = "",
+        TextSize = 9,
+        Font = Enum.Font.GothamMedium,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        ZIndex = 8
+    }, Row)
 
-    Button.MouseButton1Click:Connect(function()
+    local RenameBtn = New("TextButton", {
+        Position = UDim2.new(1, -20, 0.5, -9),
+        Size = UDim2.fromOffset(18, 18),
+        BackgroundColor3 = C.Dark,
+        TextColor3 = C.Accent,
+        Text = "✎",
+        TextSize = 10,
+        Font = Enum.Font.GothamBold,
+        ZIndex = 9
+    }, Row)
+    Round(RenameBtn, 5)
+
+    SelectBtn.MouseButton1Click:Connect(function()
         Selected = i
         Open = false
-
         List.Visible = false
         Refresh()
     end)
 
-    SlotButtons[i] = Button
+    RenameBtn.MouseButton1Click:Connect(function()
+        StartRename(i)
+    end)
+
+    SlotButtons[i] = {
+        Row = Row,
+        SelectBtn = SelectBtn
+    }
 end
 
 Refresh()
@@ -367,17 +498,17 @@ Mini.MouseButton1Click:Connect(function()
 
     Open = false
     List.Visible = false
+    RenameBox.Visible = false
     Actions.Visible = not Minimized
     Drop.Visible = not Minimized
-    Status.Visible = not Minimized
 
     if Minimized then
-        Main.Size = UDim2.fromOffset(100, 43)
-        Title.TextSize = 15
+        Main.Size = UDim2.fromOffset(110, 43)
+        Title.TextSize = 14
         Mini.Text = "+"
     else
-        Main.Size = UDim2.fromOffset(100, 116)
-        Title.TextSize = 17
+        Main.Size = UDim2.fromOffset(110, 116)
+        Title.TextSize = 16
         Mini.Text = "−"
     end
 end)
@@ -388,20 +519,10 @@ MakeDraggable(Header, Main)
 -- 2. JENDELA LARI & INF JUMP (TERPISAH)
 --========================================
 
-local MIN_SPEED = 16
-local MAX_SPEED = 130
-local DEFAULT_SPEED = 16
-local NORMAL_WALK = 16
-
-local SpeedEnabled = false
-local InfJumpEnabled = false
-local MoveMinimized = false
-local CurrentSpeed = DEFAULT_SPEED
-
 local MoveWin = New("Frame", {
     Name = "ShamMovement",
-    Size = UDim2.fromOffset(186, 126),
-    Position = UDim2.new(0.5, -93, 0.22, 126),
+    Size = UDim2.fromOffset(204, 122),
+    Position = UDim2.new(0.5, -102, 0.22, 126),
     BackgroundColor3 = C.Dark,
     BackgroundTransparency = 0.08,
     BorderSizePixel = 0,
@@ -420,7 +541,7 @@ New("UIGradient", {
 }, MoveWin)
 
 local MoveHeader = New("Frame", {
-    Size = UDim2.new(1, 0, 0, 32),
+    Size = UDim2.new(1, 0, 0, 30),
     BackgroundTransparency = 1,
     Active = true
 }, MoveWin)
@@ -454,35 +575,22 @@ local MoveBody = New("Frame", {
     BackgroundTransparency = 1
 }, MoveWin)
 
--- BARIS 1: LARI (ON/OFF + SLIDER VOLUME 16-130)
-
-local SpeedToggle = New("TextButton", {
-    Position = UDim2.fromOffset(0, 0),
-    Size = UDim2.fromOffset(52, 24),
-    BackgroundColor3 = C.Mid,
-    Text = "LARI: OFF",
-    TextColor3 = C.Muted,
-    TextSize = 9,
-    Font = Enum.Font.GothamBold
-}, MoveBody)
-
-Round(SpeedToggle, 6)
-Stroke(SpeedToggle, C.Accent, 0.4)
+-- BARIS 1: VOLUME SLIDER (KIRI) + TOMBOL LARI ON/OFF (KANAN)
 
 local SpeedValueLabel = New("TextLabel", {
-    Position = UDim2.fromOffset(56, 0),
-    Size = UDim2.new(1, -56, 0, 11),
+    Position = UDim2.fromOffset(0, 0),
+    Size = UDim2.new(1, -58, 0, 12),
     BackgroundTransparency = 1,
     Text = "SPD: 16 / 130",
     TextColor3 = C.White,
     TextSize = 9,
     Font = Enum.Font.GothamBold,
-    TextXAlignment = Enum.TextXAlignment.Right
+    TextXAlignment = Enum.TextXAlignment.Left
 }, MoveBody)
 
 local SliderTrack = New("Frame", {
-    Position = UDim2.fromOffset(56, 14),
-    Size = UDim2.new(1, -56, 0, 10),
+    Position = UDim2.fromOffset(0, 15),
+    Size = UDim2.new(1, -58, 0, 10),
     BackgroundColor3 = C.Dark,
     Active = true
 }, MoveBody)
@@ -508,11 +616,24 @@ local SliderKnob = New("Frame", {
 
 Round(SliderKnob, 6)
 
+local SpeedToggle = New("TextButton", {
+    Position = UDim2.new(1, -52, 0, 2),
+    Size = UDim2.fromOffset(52, 24),
+    BackgroundColor3 = C.Mid,
+    Text = "LARI: OFF",
+    TextColor3 = C.Muted,
+    TextSize = 9,
+    Font = Enum.Font.GothamBold
+}, MoveBody)
+
+Round(SpeedToggle, 6)
+Stroke(SpeedToggle, C.Accent, 0.4)
+
 -- BARIS 2: INFINITE JUMP (ON/OFF)
 
 local JumpToggle = New("TextButton", {
-    Position = UDim2.fromOffset(0, 42),
-    Size = UDim2.new(1, 0, 0, 32),
+    Position = UDim2.fromOffset(0, 38),
+    Size = UDim2.new(1, 0, 0, 34),
     BackgroundColor3 = C.Mid,
     Text = "INF JUMP: OFF",
     TextColor3 = C.Muted,
@@ -573,6 +694,7 @@ local function UpdateSliderFromX(xPos)
     local alpha = math.clamp((xPos - absPos) / absSize, 0, 1)
     CurrentSpeed = math.floor(MIN_SPEED + alpha * (MAX_SPEED - MIN_SPEED) + 0.5)
     SyncSpeed()
+    SaveSettings()
 end
 
 SliderTrack.InputBegan:Connect(function(input)
@@ -602,11 +724,13 @@ end)
 SpeedToggle.MouseButton1Click:Connect(function()
     SpeedEnabled = not SpeedEnabled
     SyncSpeed()
+    SaveSettings()
 end)
 
 JumpToggle.MouseButton1Click:Connect(function()
     InfJumpEnabled = not InfJumpEnabled
     SyncJump()
+    SaveSettings()
 end)
 
 MoveMini.MouseButton1Click:Connect(function()
@@ -614,10 +738,10 @@ MoveMini.MouseButton1Click:Connect(function()
     MoveBody.Visible = not MoveMinimized
 
     if MoveMinimized then
-        MoveWin.Size = UDim2.fromOffset(186, 32)
+        MoveWin.Size = UDim2.fromOffset(204, 30)
         MoveMini.Text = "+"
     else
-        MoveWin.Size = UDim2.fromOffset(186, 126)
+        MoveWin.Size = UDim2.fromOffset(204, 122)
         MoveMini.Text = "−"
     end
 end)
